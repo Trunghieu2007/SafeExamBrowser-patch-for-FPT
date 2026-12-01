@@ -115,6 +115,32 @@ To avoid overclaiming: the URL filter (`RequestFilter`, `RegexRule`, `Simplified
 
 > This section only records binary findings for research and verification; see the NOTICE below for usage restrictions.
 
+## Does it leave traces? (forensic notes)
+
+Yes. The patch does not suppress SEB's own logging or installation footprint, and it adds a few distinctive indicators of its own.
+
+### On a machine where the build runs
+
+- **SEB log files** are still written to `%LOCALAPPDATA%\SafeExamBrowser\Logs\` with the standard timestamped names: `<timestamp>_Runtime.log`, `<timestamp>_Client.log`, `<timestamp>_Browser.log` and `<timestamp>_Service.log`. The reset utility writes `<timestamp>_ResetUtility.log` to the same folder.
+- The Runtime log header still records `Version 3.10.0 BETA (x64), Build 3.10.0.794`, the computer name, model/manufacturer and a fresh `Runtime-ID` on every start. That build string alone differs from the stable upstream 3.10.0 build (826).
+- **Patch-specific log lines in the Client log** are the clearest indicator:
+  - `Key allowed: <key> (code: <code>) with modifier: <modifier>` — this line does not exist in upstream SEB; upstream logs `Blocked '<modifiers><key>' (...) when <state>.`
+  - `Clipboard is configured to be ALWAYS ALLOWED, not starting monitoring.`
+  - `Initialized clipboard with FORCED policy 'Allow'.`
+  - `Clipboard monitoring was not active (ALWAYS ALLOWED).` / `Finalized clipboard (ALWAYS ALLOWED).`
+- **Missing log entries** are just as telling: no `Registered system capture start event` / `Registered system foreground event`, no `Started clipboard monitoring`, no `Successfully activated custom desktop`, no `Blocked ... mouse button` and no `belongs to blacklisted application` messages even when the configuration enables those restrictions.
+- Standard SEB files are still created: `%LOCALAPPDATA%\SafeExamBrowser\Cache\`, `%LOCALAPPDATA%\SafeExamBrowser\Temp\cache.bin`, `%APPDATA%\SafeExamBrowser\SebClientSettings.seb` and `%ProgramData%\SafeExamBrowser\SebClientSettings.seb`.
+- **Network side:** the two fixed headers `X-SafeExamBrowser-ConfigKeyHash` and `X-SafeExamBrowser-RequestHash` are sent on every matching request. Because their values never change with URL or session, they are trivially distinguishable in server, proxy or packet-capture logs from genuine per-request SEB hashes.
+- **Installation side:** the MSI footprint is unchanged — files under `C:\Program Files (x86)\`, the registered Windows service, Start Menu shortcuts, and the two uninstall entries named Safe Exam Browser (x64) and Safe Exam Browser, both reporting 3.10.0.794.
+
+### In this repository
+
+- Both shortcuts (`SEB Bypass.lnk` and `SafeExamBrowser (2).lnk`) carry Windows Shell Link metadata from the original authoring machine: target `D:\SafeExamBrowser\Application\SafeExamBrowser.exe`, volume label `DU LIEU`, TrackerDataBlock machine ID `laptop-370cge7a`, and creation/modification FILETIMEs around 2025-06-01.
+- Every SEB assembly carries `3.10.0.794` / `3.10.0 BETA (x64)` instead of a released build number, and the shipped PDBs retain original source paths such as `/src/files/.\safeexambrowser.*.cs`.
+- The two hard-coded hash strings above are plain UTF-16/ASCII literals inside `SafeExamBrowser.Browser.dll`, so scanning the binary for `7abf4390...` or `b27ca376...` identifies the patched build directly.
+
+This section is an inventory of indicators for research and detection, not guidance on concealing them.
+
 # NOTICE
 
 **Educational & Experimental Use Only**
