@@ -38,22 +38,9 @@ Open `Application/` and double click `SafeExamBrowser.exe`. That starts the modi
 - Keep the folder intact, as the executable depends on the DLLs and Chromium resources inside it.
 - If a session leaves the machine in a blocked state, run `Application/Reset/SafeExamBrowser.ResetUtility.exe`.
 
-## What the patch actually changes (technical breakdown)
+## Technical breakdown
 
 This section documents the exact modifications found in the `3.10.0.794` binaries, established by decompiling the bundled assemblies and comparing them with upstream SEB source at tag `v3.10.0` (`SafeExamBrowser/seb-win-refactoring`). Every SEB assembly in `Application/` reports version `3.10.0.794` / `3.10.0 BETA (x64)`.
-
-### Quick summary
-
-| File | Class / method | Behaviour after patch |
-| --- | --- | --- |
-| `Application/SafeExamBrowser.Monitoring.dll` | `KeyboardInterceptor` | No keyboard hook is installed; callback always returns `false` and logs `Key allowed: ...` |
-| `Application/SafeExamBrowser.Monitoring.dll` | `MouseInterceptor` | No mouse hook is installed; the old callback is never reached |
-| `Application/SafeExamBrowser.Monitoring.dll` | `Clipboard` | Policy is forced to `Allow`; clipboard is never cleared and no timer runs |
-| `Application/SafeExamBrowser.Monitoring.dll` | `RemoteSessionDetector` | `IsRemoteSession()` always returns `false` |
-| `Application/SafeExamBrowser.Monitoring.dll` | `ApplicationMonitor` | Blacklist/whitelist and window checks are bypassed; `IsAllowed()` always returns `true` |
-| `Application/SafeExamBrowser.exe` (Runtime) | `KioskModeOperation` | Kiosk mode / custom desktop is completely disabled |
-| `Application/SafeExamBrowser.Browser.dll` | `ResourceHandler.AppendCustomHeaders` | Two fixed SEB hashes are sent instead of per-request computed ones |
-| `Application/SafeExamBrowser.UserInterface.Shared.dll` | `WindowExtensions.ExcludeFromCapture` | Always returns `true` without calling `SetWindowDisplayAffinity` |
 
 ### 1. `SafeExamBrowser.Monitoring.dll` — input, clipboard, remote-session and application monitoring removed
 
@@ -109,41 +96,18 @@ headers["X-SafeExamBrowser-RequestHash"]    = "b27ca37681935d36eda62d2984fdcfdb7
 
 In `Utilities/WindowExtensions.cs`, `ExcludeFromCapture(this Window window)` was replaced with `return true;` — it no longer calls `SetWindowDisplayAffinity(handle, WDA_EXCLUDEFROMCAPTURE)`. SEB windows are thus not hidden from screenshots or screen sharing by the OS.
 
-### 5. What is NOT patched
-
-To avoid overclaiming: the URL filter (`RequestFilter`, `RegexRule`, `SimplifiedRule`), `DownloadHandler.CanDownload`, `IntegrityModule` (code-signature and session-cache verification), `KeyGenerator`, `VirtualMachineDetector`, proctoring instruction handling and the `Application/Service/` component all retain upstream logic. `Application/SEB Bypass.lnk` is only a shortcut to `D:\SafeExamBrowser\Application\SafeExamBrowser.exe`, not a patch mechanism.
-
-> This section only records binary findings for research and verification; see the NOTICE below for usage restrictions.
-
 ## Does it leave traces? (forensic notes)
 
 Yes. The patch does not suppress SEB's own logging or installation footprint, and it adds a few distinctive indicators of its own.
 
-### On a machine where the build runs
-
-- **SEB log files** are still written to `%LOCALAPPDATA%\SafeExamBrowser\Logs\` with the standard timestamped names: `<timestamp>_Runtime.log`, `<timestamp>_Client.log`, `<timestamp>_Browser.log` and `<timestamp>_Service.log`. The reset utility writes `<timestamp>_ResetUtility.log` to the same folder.
-- The Runtime log header still records `Version 3.10.0 BETA (x64), Build 3.10.0.794`, the computer name, model/manufacturer and a fresh `Runtime-ID` on every start. That build string alone differs from the stable upstream 3.10.0 build (826).
 - **Patch-specific log lines in the Client log** are the clearest indicator:
   - `Key allowed: <key> (code: <code>) with modifier: <modifier>` — this line does not exist in upstream SEB; upstream logs `Blocked '<modifiers><key>' (...) when <state>.`
   - `Clipboard is configured to be ALWAYS ALLOWED, not starting monitoring.`
   - `Initialized clipboard with FORCED policy 'Allow'.`
   - `Clipboard monitoring was not active (ALWAYS ALLOWED).` / `Finalized clipboard (ALWAYS ALLOWED).`
 - **Missing log entries** are just as telling: no `Registered system capture start event` / `Registered system foreground event`, no `Started clipboard monitoring`, no `Successfully activated custom desktop`, no `Blocked ... mouse button` and no `belongs to blacklisted application` messages even when the configuration enables those restrictions.
-- Standard SEB files are still created: `%LOCALAPPDATA%\SafeExamBrowser\Cache\`, `%LOCALAPPDATA%\SafeExamBrowser\Temp\cache.bin`, `%APPDATA%\SafeExamBrowser\SebClientSettings.seb` and `%ProgramData%\SafeExamBrowser\SebClientSettings.seb`.
-- **Network side:** the two fixed headers `X-SafeExamBrowser-ConfigKeyHash` and `X-SafeExamBrowser-RequestHash` are sent on every matching request. Because their values never change with URL or session, they are trivially distinguishable in server, proxy or packet-capture logs from genuine per-request SEB hashes.
-- **Installation side:** the MSI footprint is unchanged — files under `C:\Program Files (x86)\`, the registered Windows service, Start Menu shortcuts, and the two uninstall entries named Safe Exam Browser (x64) and Safe Exam Browser, both reporting 3.10.0.794.
-
-### In this repository
-
-- Both shortcuts (`SEB Bypass.lnk` and `SafeExamBrowser (2).lnk`) carry Windows Shell Link metadata from the original authoring machine: target `D:\SafeExamBrowser\Application\SafeExamBrowser.exe`, volume label `DU LIEU`, TrackerDataBlock machine ID `laptop-370cge7a`, and creation/modification FILETIMEs around 2025-06-01.
-- Every SEB assembly carries `3.10.0.794` / `3.10.0 BETA (x64)` instead of a released build number, and the shipped PDBs retain original source paths such as `/src/files/.\safeexambrowser.*.cs`.
-- The two hard-coded hash strings above are plain UTF-16/ASCII literals inside `SafeExamBrowser.Browser.dll`, so scanning the binary for `7abf4390...` or `b27ca376...` identifies the patched build directly.
-
-This section is an inventory of indicators for research and detection, not guidance on concealing them.
 
 ## Cleanup / restoring a clean state
-
-Use this after you are finished testing to return the machine to a normal, supported SEB installation. It removes only the **local** artifacts described above. It cannot remove records held by an exam server, proxy or institution, and it is not a way to conceal unauthorized activity.
 
 ### 1. Remove the patched build
 
