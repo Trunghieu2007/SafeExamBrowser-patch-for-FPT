@@ -41,8 +41,6 @@ Open `Application/` and double click `SafeExamBrowser.exe`. That starts the modi
 
 ## Technical breakdown
 
-This section documents the exact modifications found in the `3.10.0.794` binaries, established by decompiling the bundled assemblies and comparing them with upstream SEB source at tag `v3.10.0` (`SafeExamBrowser/seb-win-refactoring`). Every SEB assembly in `Application/` reports version `3.10.0.794` / `3.10.0 BETA (x64)`.
-
 ### 1. `SafeExamBrowser.Monitoring.dll` — input, clipboard, remote-session and application monitoring removed
 
 - **Keyboard (`Keyboard/KeyboardInterceptor.cs`)**
