@@ -38,6 +38,83 @@ Open `Application/` and double click `SafeExamBrowser.exe`. That starts the modi
 - Keep the folder intact, as the executable depends on the DLLs and Chromium resources inside it.
 - If a session leaves the machine in a blocked state, run `Application/Reset/SafeExamBrowser.ResetUtility.exe`.
 
+## What the patch actually changes (technical breakdown)
+
+This section documents the exact modifications found in the `3.10.0.794` binaries, established by decompiling the bundled assemblies and comparing them with upstream SEB source at tag `v3.10.0` (`SafeExamBrowser/seb-win-refactoring`). Every SEB assembly in `Application/` reports version `3.10.0.794` / `3.10.0 BETA (x64)`.
+
+### Quick summary
+
+| File | Class / method | Behaviour after patch |
+| --- | --- | --- |
+| `Application/SafeExamBrowser.Monitoring.dll` | `KeyboardInterceptor` | No keyboard hook is installed; callback always returns `false` and logs `Key allowed: ...` |
+| `Application/SafeExamBrowser.Monitoring.dll` | `MouseInterceptor` | No mouse hook is installed; the old callback is never reached |
+| `Application/SafeExamBrowser.Monitoring.dll` | `Clipboard` | Policy is forced to `Allow`; clipboard is never cleared and no timer runs |
+| `Application/SafeExamBrowser.Monitoring.dll` | `RemoteSessionDetector` | `IsRemoteSession()` always returns `false` |
+| `Application/SafeExamBrowser.Monitoring.dll` | `ApplicationMonitor` | Blacklist/whitelist and window checks are bypassed; `IsAllowed()` always returns `true` |
+| `Application/SafeExamBrowser.exe` (Runtime) | `KioskModeOperation` | Kiosk mode / custom desktop is completely disabled |
+| `Application/SafeExamBrowser.Browser.dll` | `ResourceHandler.AppendCustomHeaders` | Two fixed SEB hashes are sent instead of per-request computed ones |
+| `Application/SafeExamBrowser.UserInterface.Shared.dll` | `WindowExtensions.ExcludeFromCapture` | Always returns `true` without calling `SetWindowDisplayAffinity` |
+
+### 1. `SafeExamBrowser.Monitoring.dll` — input, clipboard, remote-session and application monitoring removed
+
+- **Keyboard (`Keyboard/KeyboardInterceptor.cs`)**
+  - `Start()` is empty: it no longer calls `nativeMethods.RegisterKeyboardHook(KeyboardHookCallback)`.
+  - `Stop()` is empty: it no longer calls `DeregisterKeyboardHook`.
+  - `KeyboardHookCallback(...)` no longer checks `settings.AllowEsc`, `AllowAltF4`, `AllowSystemKey`, `AllowPrintScreen`, `AllowCtrlC/V/X`, `AllowF1`–`F12`, the `Injected` modifier, etc. It only logs `Key allowed: {key} (code: {keyCode}) with modifier: {modifier}` and returns `false` (do not block).
+  - `Log(...)` is empty.
+  - Result: every key combination, including Alt+Tab, Alt+F4, Win, PrintScreen and Ctrl+C, reaches the operating system unfiltered.
+- **Mouse (`Mouse/MouseInterceptor.cs`)**
+  - `Start()` is empty (no `RegisterMouseHook`); `Stop()` only performs a no-op read (no `DeregisterMouseHook`).
+  - The `MouseHookCallback` logic is still present in the binary but is never registered, so the middle, right and auxiliary buttons are no longer blocked.
+- **Clipboard (`Clipboard.cs`)**
+  - `Initialize(ClipboardPolicy policy)` ignores its argument, sets `this.policy = ClipboardPolicy.Allow`, never calls `EmptyClipboard()` and never starts `timer`.
+  - New log strings make the intent explicit: `Clipboard is configured to be ALWAYS ALLOWED, not starting monitoring.` and `Initialized clipboard with FORCED policy 'Allow'.`
+  - `Terminate()` no longer clears the clipboard; `Timer_Elapsed()` is empty.
+- **Remote session (`RemoteSessionDetector.cs`)**
+  - `IsRemoteSession()` was replaced with `return false;` — `SystemInformation.TerminalServerSession` is no longer read and the debug log is gone. As a result, the `DisableRemoteConnections && detector.IsRemoteSession()` condition in `RemoteSessionOperation` (Runtime) can never be true.
+- **Application monitor (`Applications/ApplicationMonitor.cs`)**
+  - `IsAllowed(IProcess)` and `IsAllowed(Window)` were both replaced with `return true;`.
+  - `SystemEvent_WindowChanged(IntPtr handle)` is empty: no more `TryHide(window)` / `Close(window)` for windows outside the whitelist.
+  - `HandleExplorerStart(IProcess)` is empty: the `ExplorerStarted` event is no longer raised.
+  - `Timer_Elapsed(...)` still tracks process starts/stops for logging, but the calls to `HandleExplorerStart`, `IsAllowed`, `TryTerminate`, `AddFailed` and `AddForTermination` were removed. In short, the blacklist is no longer enforced.
+  - Note: `VirtualMachineDetector.IsVirtualMachine()` was **not** modified; the `VirtualMachinePolicy` rule still behaves as upstream.
+
+### 2. `SafeExamBrowser.exe` — kiosk mode disabled
+
+In `Runtime/Operations/Session/KioskModeOperation.cs`:
+
+- `Perform()`, `Repeat()` and `Revert()` only log and return `OperationResult.Success`; the `switch` on `Security.KioskMode` was removed.
+- `CreateCustomDesktop()` is empty: no `desktopFactory.CreateRandom()`, no `customDesktop.Activate()`, no `processFactory.StartupDesktop = customDesktop` and no `desktopMonitor.Start(...)`.
+- Result: even if the configuration requests `CreateNewDesktop` or `DisableExplorerShell`, kiosk mode is never applied (`CloseCustomDesktop()` still contains its original code, but there is normally no custom desktop to close).
+
+### 3. `SafeExamBrowser.Browser.dll` — fixed Config Key / Browser Exam Key hashes
+
+In `Handlers/ResourceHandler.cs`, `AppendCustomHeaders(...)` no longer calls:
+
+```csharp
+keyGenerator.CalculateConfigurationKeyHash(settings.ConfigurationKey, request.Url)
+keyGenerator.CalculateBrowserExamKeyHash(settings.ConfigurationKey, settings.BrowserExamKeySalt, request.Url)
+```
+
+Instead it writes two hard-coded values:
+
+```csharp
+headers["X-SafeExamBrowser-ConfigKeyHash"] = "7abf43906498a72886c79028b621b6c4a5bfe62674a868b6797b1a80dd018480";
+headers["X-SafeExamBrowser-RequestHash"]    = "b27ca37681935d36eda62d2984fdcfdb71c87b8d96c2307d8c8369beac8ec165";
+```
+
+`KeyGenerator` in `SafeExamBrowser.Configuration.dll` is intact; only the call site was replaced. Every request to the same host therefore carries the same fixed pair of SEB headers, independent of the actual configuration key, salt and URL.
+
+### 4. `SafeExamBrowser.UserInterface.Shared.dll` — windows no longer excluded from screen capture
+
+In `Utilities/WindowExtensions.cs`, `ExcludeFromCapture(this Window window)` was replaced with `return true;` — it no longer calls `SetWindowDisplayAffinity(handle, WDA_EXCLUDEFROMCAPTURE)`. SEB windows are thus not hidden from screenshots or screen sharing by the OS.
+
+### 5. What is NOT patched
+
+To avoid overclaiming: the URL filter (`RequestFilter`, `RegexRule`, `SimplifiedRule`), `DownloadHandler.CanDownload`, `IntegrityModule` (code-signature and session-cache verification), `KeyGenerator`, `VirtualMachineDetector`, proctoring instruction handling and the `Application/Service/` component all retain upstream logic. `Application/SEB Bypass.lnk` is only a shortcut to `D:\SafeExamBrowser\Application\SafeExamBrowser.exe`, not a patch mechanism.
+
+> This section only records binary findings for research and verification; see the NOTICE below for usage restrictions.
+
 # NOTICE
 
 **Educational & Experimental Use Only**
