@@ -1,4 +1,5 @@
-This is a custom FPT Windows x64 package, and `Application/` is the working copy of it with modified restriction behaviour. It documents a finding, it is not a supported product.
+> [!IMPORTANT]
+> SEB 1.10.12 for FPT has been released on FAP. However, this version still works as expected. Last verified: December 1, 2026.
 
 ## Repository layout
 
