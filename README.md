@@ -154,17 +154,16 @@ Install a supported package — for example the FPT 3.12 replacement, or an offi
 - No `cache.bin` should remain under `%LOCALAPPDATA%\SafeExamBrowser\Temp\`.
 - The installed `SafeExamBrowser.exe` / `SafeExamBrowser.Client.exe` should report the version of the build you intentionally installed, not `3.10.0 BETA (x64), Build 3.10.0.794`.
 
-# NOTICE
-
-**Educational & Experimental Use Only**
-
-This software is an unofficial custom build of Safe Exam Browser (SEB), modified exclusively for educational, research, and experimental purposes.
-
-- Do not use this software for cheating, academic dishonesty, or unauthorized examination activities.
-- Do not use it to circumvent institutional policies, security controls, or examination regulations.
-- Use this software responsibly and only in environments where you have appropriate authorization.
-- This build is not affiliated with, endorsed by, or officially supported by the original SEB development team.
-- The software is provided "AS IS", without any warranties or guarantees.
-- Users are solely responsible for their use of this software and must comply with applicable laws, licenses, and institutional policies.
-
-**This custom build is intended for learning and experimentation, not for facilitating academic misconduct.**
+> [!WARNING]
+> **Educational & Experimental Use Only**
+>
+> This software is an unofficial custom build of Safe Exam Browser (SEB), modified exclusively for educational, research, and experimental purposes.
+>
+> - Do not use this software for cheating, academic dishonesty, or unauthorized examination activities.
+> - Do not use it to circumvent institutional policies, security controls, or examination regulations.
+> - Use this software responsibly and only in environments where you have appropriate authorization.
+> - This build is not affiliated with, endorsed by, or officially supported by the original SEB development team.
+> - The software is provided "AS IS", without any warranties or guarantees.
+> - Users are solely responsible for their use of this software and must comply with applicable laws, licenses, and institutional policies.
+>
+> **This custom build is intended for learning and experimentation, not for facilitating academic misconduct.**
