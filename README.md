@@ -141,6 +141,54 @@ Yes. The patch does not suppress SEB's own logging or installation footprint, an
 
 This section is an inventory of indicators for research and detection, not guidance on concealing them.
 
+## Cleanup / restoring a clean state
+
+Use this after you are finished testing to return the machine to a normal, supported SEB installation. It removes only the **local** artifacts described above. It cannot remove records held by an exam server, proxy or institution, and it is not a way to conceal unauthorized activity.
+
+### 1. Remove the patched build
+
+1. Close any running `SafeExamBrowser.exe`, `SafeExamBrowser.Client.exe` and `SafeExamBrowser.BrowserSubprocess.exe` processes.
+2. If you installed the MSI, uninstall **both** entries from Settings → Apps: `Safe Exam Browser (x64)` and `Safe Exam Browser` (both report 3.10.0.794). The uninstaller should also remove the service and Start Menu shortcuts.
+3. If you only ran the portable copy, delete the cloned `Application/` folder. That also removes `SEB Bypass.lnk` and `SafeExamBrowser (2).lnk`.
+4. The Windows service is named `SafeExamBrowser` (display name `Safe Exam Browser Service`, account `LocalSystem`, start type `Automatic`). If it survived the uninstall, run these in an **elevated** Command Prompt:
+
+```cmd
+sc.exe stop SafeExamBrowser
+sc.exe delete SafeExamBrowser
+```
+
+### 2. Remove local SEB data and logs
+
+Run in an elevated PowerShell session. These directories are used by SEB generally, so check them first and delete only what you intend to remove:
+
+```powershell
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\SafeExamBrowser"
+Remove-Item -Force "$env:APPDATA\SafeExamBrowser\SebClientSettings.seb" -ErrorAction SilentlyContinue
+Remove-Item -Force "$env:ProgramData\SafeExamBrowser\SebClientSettings.seb" -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force "C:\Program Files\SafeExamBrowser" -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force "C:\Program Files (x86)\SafeExamBrowser" -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\SafeExamBrowser" -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\SafeExamBrowser" -ErrorAction SilentlyContinue
+```
+
+Verify before and after with:
+
+```powershell
+Get-Service SafeExamBrowser -ErrorAction SilentlyContinue
+Get-ChildItem "$env:LOCALAPPDATA\SafeExamBrowser" -ErrorAction SilentlyContinue
+```
+
+### 3. Restore a supported build
+
+Install a supported package — for example the FPT 3.12 replacement, or an official release from `SafeExamBrowser/seb-win-refactoring` — then confirm in Settings → Apps that the reported version is no longer 3.10.0.794 and that the `SafeExamBrowser` service is running only if that build requires it.
+
+### 4. Verify the cleanup
+
+- `sc.exe query SafeExamBrowser` should report that the service does not exist (unless reinstalled by the supported build).
+- No `*_Runtime.log`, `*_Client.log`, `*_Browser.log` or `*_Service.log` files should remain under `%LOCALAPPDATA%\SafeExamBrowser\Logs\`.
+- No `cache.bin` should remain under `%LOCALAPPDATA%\SafeExamBrowser\Temp\`.
+- The installed `SafeExamBrowser.exe` / `SafeExamBrowser.Client.exe` should report the version of the build you intentionally installed, not `3.10.0 BETA (x64), Build 3.10.0.794`.
+
 # NOTICE
 
 **Educational & Experimental Use Only**
